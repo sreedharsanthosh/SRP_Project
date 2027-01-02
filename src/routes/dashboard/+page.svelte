@@ -103,7 +103,10 @@
         await loadPossibleMatches();
         matchingMessage = `Checked ${data.checked ?? 0} eligible reports; ${data.matched ?? 0} passed the face-review threshold; ${data.skipped ?? 0} skipped; ${data.failed ?? 0} failed.`;
         if (Array.isArray(data.skipReasons) && data.skipReasons.length) {
-          matchingMessage += ' Examples: ' + data.skipReasons.join(' | ');
+          matchingMessage += ' Skipped: ' + data.skipReasons.join(' | ');
+        }
+        if (Array.isArray(data.failureReasons) && data.failureReasons.length) {
+          matchingMessage += ' Failure details: ' + data.failureReasons.join(' | ');
         }
       }
     } catch (error) {
