@@ -113,10 +113,12 @@ async function comparePair(admin: any, faceApiUrl: string, faceApiKey: string, m
   });
   if (reviewError) throw reviewError;
 
-  // Only create a reporter-facing photo alert when the model crosses its
-  // screening threshold. Below-threshold comparisons remain in the restricted
-  // reviewer table as NO_REVIEW_FLAG and must not create noisy public-facing alerts.
-  if (faceDecision === 'REVIEW_CANDIDATE') {
+  // Create a private reporter-to-reporter TRACE Connect alert when the combined
+  // review score reaches 40%. This is only a lead for human review, never an
+  // identity decision. Keep the model's face-threshold result separately in the
+  // restricted review record so a 40% alert does not mislabel face verification.
+  const traceConnectAlert = combined >= 40;
+  if (traceConnectAlert) {
     const { error } = await admin.from('trace_possible_matches').upsert({
       missing_post_id:missing.id, found_post_id:found.id,
       missing_reporter_id:missing.user_id, found_reporter_id:found.user_id,
@@ -125,7 +127,7 @@ async function comparePair(admin: any, faceApiUrl: string, faceApiKey: string, m
     }, {onConflict:'missing_post_id,found_post_id'});
     if (error) throw error;
   }
-  return { comparison:faceDecision, cosine_similarity:cosine, photo_similarity_index:photoScore, details_score:details.score, details_coverage:details.coverage, hybrid_score:combined, priority };
+  return { comparison:faceDecision, trace_connect_alert:traceConnectAlert, cosine_similarity:cosine, photo_similarity_index:photoScore, details_score:details.score, details_coverage:details.coverage, hybrid_score:combined, priority };
 }
 
 Deno.serve(async (req) => {
@@ -199,7 +201,7 @@ Deno.serve(async (req) => {
       if (batch.length<pageSize) break;
       offset+=pageSize;
     }
-    return json({matched:results.filter(x=>x.comparison==='REVIEW_CANDIDATE').length,
+    return json({matched:results.filter(x=>x.trace_connect_alert).length,
       checked:results.length,eligible,failed,skipped,skipReasons,results,
       disclaimer:'Face similarity is a review lead, not identity confirmation. Human verification is required.'});
   } catch(error) {
