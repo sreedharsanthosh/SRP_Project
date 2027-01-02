@@ -76,6 +76,15 @@
     return false;
   }
 
+  // Show only the strongest qualifying candidate for each report.
+  // Scores below 40% are not alerts and must never expose TRACE Connect.
+  function bestMatchForPost(post: Post) {
+    return possibleMatchRows
+      .filter(match => matchesThisOwnPost(match, post) && Number(match.match_percentage) >= 40)
+      .sort((a, b) => Number(b.match_percentage) - Number(a.match_percentage))
+      .slice(0, 1);
+  }
+
   async function loadPossibleMatches() {
     if (!user?.id) return;
     const { data, error } = await supabase
@@ -263,10 +272,10 @@
                   {/if}
                 </div>
               </div>
-              {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
+              {#each bestMatchForPost(post) as match (match.id)}
                 <div class="mx-4 mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p class="text-sm font-semibold text-emerald-900">Possible match alert — {match.match_percentage}% review score.</p>
-                  <p class="mt-1 text-xs text-emerald-800">TRACE Connect is available from 40%. This is a lead for human review, not identity confirmation.</p>
+                  <p class="text-sm font-semibold text-emerald-900">{Number(match.match_percentage) >= 70 ? 'Strong possible match' : 'Possible match alert'} — {match.match_percentage}% review score.</p>
+                  <p class="mt-1 text-xs text-emerald-800">This is a lead for human review, not identity confirmation.</p>
                   <button class="mt-2 rounded-md bg-charcoal px-3 py-2 text-xs font-semibold text-white" onclick={() => openChatMatchId = openChatMatchId === match.id ? '' : match.id}>{openChatMatchId === match.id ? 'Close TRACE Connect' : 'Open TRACE Connect'}</button>
                   {#if openChatMatchId === match.id}
                     <TraceChat missingPostId={match.missing_post_id} foundPostId={match.found_post_id} />
@@ -315,10 +324,10 @@
                   </Button>
                 {/if}
               </div>
-              {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
+              {#each bestMatchForPost(post) as match (match.id)}
                 <div class="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p class="text-sm font-semibold text-emerald-900">Possible match alert — {match.match_percentage}% review score.</p>
-                  <p class="mt-1 text-xs text-emerald-800">TRACE Connect is available from 40%. This is a lead for human review, not identity confirmation.</p>
+                  <p class="text-sm font-semibold text-emerald-900">{Number(match.match_percentage) >= 70 ? 'Strong possible match' : 'Possible match alert'} — {match.match_percentage}% review score.</p>
+                  <p class="mt-1 text-xs text-emerald-800">This is a lead for human review, not identity confirmation.</p>
                   <button class="mt-2 rounded-md bg-charcoal px-3 py-2 text-xs font-semibold text-white" onclick={() => openChatMatchId = openChatMatchId === match.id ? '' : match.id}>{openChatMatchId === match.id ? 'Close TRACE Connect' : 'Open TRACE Connect'}</button>
                   {#if openChatMatchId === match.id}
                     <TraceChat missingPostId={match.missing_post_id} foundPostId={match.found_post_id} />
