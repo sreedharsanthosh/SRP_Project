@@ -1,100 +1,37 @@
 <script lang="ts">
-	import { page } from '$app/stores';
-	import { Menu, X } from '@lucide/svelte';
+  import { page } from '$app/stores';
+  import { t } from '$lib/language.svelte';
 
-	let isMobileMenuOpen = $state(false);
-
-	const toggleMobileMenu = () => {
-		isMobileMenuOpen = !isMobileMenuOpen;
-	};
-
-	const navLinks = [
-		{ href: '/', label: 'Feed' },
-		{ href: '/post/lost', label: 'Report Missing' },
-		{ href: '/post/found', label: 'Report Found' },
-		{ href: '/dashboard', label: 'Dashboard' }
-	];
+  const navLinks = [
+    { href: '/post/lost', label: 'reportMissing' },
+    { href: '/post/found', label: 'reportFound' },
+    { href: '/dashboard', label: 'dashboard' }
+  ];
 </script>
 
-<nav class="bg-white border-b border-outline sticky top-0 z-50">
-	<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-		<div class="flex justify-between h-16">
-			<div class="flex">
-				<div class="flex-shrink-0 flex items-center">
-					<a href="/" class="text-xl font-bold text-charcoal"> ThirichVaru </a>
-				</div>
-				<div class="hidden sm:ml-6 sm:flex sm:space-x-8">
-					{#each navLinks as link}
-						<a
-							href={link.href}
-							class="inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium transition-colors {$page
-								.url.pathname === link.href
-								? 'border-charcoal text-charcoal'
-								: 'border-transparent text-gray-500 hover:border-outline hover:text-charcoal'}"
-						>
-							{link.label}
-						</a>
-					{/each}
-				</div>
-			</div>
-			<div class="hidden sm:ml-6 sm:flex sm:items-center space-x-4">
-				<a href="/login" class="text-sm font-medium text-charcoal hover:text-opacity-80">Login</a>
-				<a
-					href="/register"
-					class="text-sm font-medium bg-charcoal text-white px-4 py-2 rounded-md hover:bg-opacity-90 transition-colors"
-					>Sign Up</a
-				>
-			</div>
+<svelte:head><title>TRACE</title><meta name="theme-color" content="#16834a" /></svelte:head>
 
-			<div class="-mr-2 flex items-center sm:hidden">
-				<button
-					type="button"
-					class="inline-flex items-center justify-center p-2 rounded-md text-charcoal hover:bg-paper focus:outline-none focus:ring-2 focus:ring-inset focus:ring-charcoal"
-					aria-controls="mobile-menu"
-					aria-expanded={isMobileMenuOpen}
-					onclick={toggleMobileMenu}
-				>
-					<span class="sr-only">Open main menu</span>
-					{#if isMobileMenuOpen}
-						<X class="block h-6 w-6" aria-hidden="true" />
-					{:else}
-						<Menu class="block h-6 w-6" aria-hidden="true" />
-					{/if}
-				</button>
-			</div>
-		</div>
-	</div>
+<nav class="sticky top-0 z-50 border-b border-outline bg-white/95 backdrop-blur">
+  <div class="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <a href="/about" class="flex min-w-0 flex-col justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-india-green" aria-label="About TRACE" title="About TRACE">
+      <span class="block text-xl font-extrabold tracking-tight text-charcoal">TRACE</span>
+      <span class="text-[10px] font-semibold tracking-[0.02em] text-gray-500">{t('tagline')}</span>
+    </a>
+    <div class="flex shrink-0 items-center gap-1 sm:gap-2">
+      <a href="/login" class="rounded-lg px-2 py-2 text-xs font-semibold text-charcoal hover:bg-paper sm:px-3 sm:text-sm">{t('login')}</a>
+      <a href="/register" class="rounded-lg bg-india-green px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-green-800 sm:px-4 sm:text-sm">{t('join')}</a>
+    </div>
+  </div>
 
-	{#if isMobileMenuOpen}
-		<div class="sm:hidden" id="mobile-menu">
-			<div class="pt-2 pb-3 space-y-1">
-				{#each navLinks as link}
-					<a
-						href={link.href}
-						class="block pl-3 pr-4 py-2 border-l-4 text-base font-medium {$page.url.pathname ===
-						link.href
-							? 'border-charcoal text-charcoal bg-paper'
-							: 'border-transparent text-gray-500 hover:bg-paper hover:border-outline hover:text-charcoal'}"
-						onclick={() => (isMobileMenuOpen = false)}
-					>
-						{link.label}
-					</a>
-				{/each}
-				<div class="border-t border-outline pt-4 pb-3">
-					<div class="flex items-center px-4 space-x-4">
-						<a
-							href="/login"
-							class="block text-base font-medium text-gray-500 hover:text-charcoal"
-							onclick={() => (isMobileMenuOpen = false)}>Login</a
-						>
-						<a
-							href="/register"
-							class="block text-base font-medium text-charcoal underline"
-							onclick={() => (isMobileMenuOpen = false)}>Sign Up</a
-						>
-					</div>
-				</div>
-			</div>
-		</div>
-	{/if}
+  <div class="border-t border-outline">
+    <div class="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-3 sm:gap-5 sm:px-6 lg:px-8">
+      {#each navLinks as link}
+        <a
+          href={link.href}
+          aria-current={$page.url.pathname === link.href ? 'page' : undefined}
+          class="shrink-0 border-b-2 px-3 py-3 text-xs font-semibold transition-colors sm:py-4 sm:text-sm {$page.url.pathname === link.href ? 'border-india-green text-india-green' : 'border-transparent text-gray-600 hover:text-charcoal'}"
+        >{t(link.label as any)}</a>
+      {/each}
+    </div>
+  </div>
 </nav>

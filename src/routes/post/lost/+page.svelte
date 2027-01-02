@@ -2,19 +2,48 @@
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import { supabase } from '$lib/supabaseClient';
+  import { t } from '$lib/language.svelte';
   import Button from '$lib/components/Button.svelte';
   import Input from '$lib/components/Input.svelte';
+  import LocationPicker from '$lib/components/LocationPicker.svelte';
+  import { prepareTraceImage } from '$lib/traceImage';
 
   let loading = $state(false);
   let userId = $state('');
   let errorMessage = $state('');
+  let selectedImageName = $state('');
+  let locationLatitude = $state<number | null>(null);
+  let locationLongitude = $state<number | null>(null);
 
   onMount(async () => {
     const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      userId = user.id;
-    }
+    if (user) userId = user.id;
   });
+
+  const handleImageChange = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    selectedImageName = input.files?.[0]?.name ?? '';
+  };
+
+  const formatDateInput = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '').slice(0, 8);
+    let formatted = digits;
+    if (digits.length > 4) formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    else if (digits.length > 2) formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    input.value = formatted;
+  };
+
+  const parseIndianDate = (value: string): string | null => {
+    const digits = value.replace(/\D/g, '');
+    if (digits.length !== 8) return null;
+    const day = Number(digits.slice(0, 2));
+    const month = Number(digits.slice(2, 4));
+    const year = Number(digits.slice(4, 8));
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+    return new Date(Date.UTC(year, month - 1, day)).toISOString();
+  };
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -22,69 +51,92 @@
     errorMessage = '';
 
     if (!userId) {
-      errorMessage = 'You must be logged in to post.';
+      errorMessage = t('loginRequired');
       loading = false;
       return;
     }
 
     const form = e.target as HTMLFormElement;
     const formData = new FormData(form);
-    
     const fullName = formData.get('full_name')?.toString();
     const age = parseInt(formData.get('age')?.toString() || '0');
     const height = formData.get('height')?.toString();
     const weight = formData.get('weight')?.toString();
     const lastSeenDate = formData.get('last_seen_date')?.toString();
-    const lastSeenLocation = formData.get('last_seen_location')?.toString();
+    const lastSeenLocation = formData.get('last_seen_location')?.toString() ?? '';
     const description = formData.get('description')?.toString();
     const image = formData.get('image') as File | null;
+    const faceConsent = formData.get('face_processing_consent') === 'on';
+    const lastSeenISO = parseIndianDate(lastSeenDate || '');
+    if (!lastSeenISO) {
+      errorMessage = t('dateFormat');
+      loading = false;
+      return;
+    }
 
-    let image_url = '';
-    
-    // Upload image if provided
+    let privateEvidencePath = '';
+
     if (image && image.size > 0) {
-      const fileExt = image.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `missing/${fileName}`;
-      
-      const { error: uploadError } = await supabase.storage
-        .from('images')
-        .upload(filePath, image);
-        
-      if (uploadError) {
-        errorMessage = 'Failed to upload image: ' + uploadError.message;
+      if (image.size > 10 * 1024 * 1024) {
+        errorMessage = t('uploadLimit');
         loading = false;
         return;
       }
-      
-      const { data: urlData } = supabase.storage
-        .from('images')
-        .getPublicUrl(filePath);
-        
-      image_url = urlData.publicUrl;
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+      if (!allowedTypes.includes(image.type)) {
+        errorMessage = t('imageTypes');
+        loading = false;
+        return;
+      }
+      const optimized = await prepareTraceImage(image);
+      const fileName = crypto.randomUUID() + '.' + optimized.extension;
+      const filePath = `${userId}/missing/${fileName}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('case-evidence')
+        .upload(filePath, optimized.file, { contentType: optimized.contentType, cacheControl: '31536000', upsert: false });
+      if (uploadError) {
+        errorMessage = t('uploadFailed') + uploadError.message;
+        loading = false;
+        return;
+      }
+
+      privateEvidencePath = filePath;
+
     }
 
-    // Insert post
-    const { error: insertError } = await supabase
-      .from('posts')
-      .insert({
-        user_id: userId,
-        post_type: 'MISSING',
-        full_name: fullName,
-        age,
-        height,
-        weight,
-        last_seen_date: new Date(lastSeenDate!).toISOString(),
-        last_seen_location: lastSeenLocation,
-        description,
-        image_url,
-        status: 'ACTIVE'
-      });
+    const { data: createdPost, error: insertError } = await supabase.from('posts').insert({
+      user_id: userId,
+      post_type: 'MISSING',
+      full_name: fullName,
+      age,
+      height,
+      weight,
+      last_seen_date: lastSeenISO,
+      last_seen_location: lastSeenLocation,
+      location_latitude: locationLatitude,
+      location_longitude: locationLongitude,
+      description,
+      image_url: null,
+      status: 'ACTIVE',
+      face_processing_consent: faceConsent,
+      private_evidence_path: privateEvidencePath || null
+    }).select('id').single();
 
     if (insertError) {
       errorMessage = insertError.message;
       loading = false;
     } else {
+      if (faceConsent && privateEvidencePath && createdPost?.id) {
+        // Run both enrichment tasks in the background; never hold up report navigation.
+        void Promise.allSettled([
+          supabase.functions.invoke('extract-image-metadata', { body: { postId: createdPost.id, storagePath: privateEvidencePath } }),
+          supabase.functions.invoke('compare-case-images', { body: { postId: createdPost.id } })
+        ]).then(results => results.forEach(result => {
+          if (result.status === 'rejected') console.warn('TRACE background processing failed:', result.reason);
+          else if (result.value.error) console.warn('TRACE background processing needs attention:', result.value.error.message);
+        }));
+      }
       goto('/dashboard');
     }
   };
@@ -92,59 +144,54 @@
 
 <div class="max-w-2xl mx-auto bg-white p-8 rounded-lg border border-outline shadow-sm">
   <div class="mb-8 border-l-4 border-functional-amber pl-4">
-    <h1 class="text-3xl font-bold text-charcoal">Report Missing Person</h1>
-    <p class="text-gray-600 mt-2">Please provide as much accurate information as possible to help the search.</p>
+    <h1 class="text-3xl font-bold text-charcoal">{t('missingTitle')}</h1>
+    <p class="text-gray-600 mt-2">{t('missingHelp')}</p>
   </div>
 
   <form onsubmit={handleSubmit} class="space-y-6">
     {#if !userId}
       <div class="text-functional-amber text-sm font-medium p-3 bg-red-50 rounded-md">
-        You must be logged in to submit a report.
+        {t('loginToSubmit')}
       </div>
     {/if}
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <Input name="full_name" type="text" label="Full Name" required />
-      <Input name="age" type="number" label="Age" required />
-      <Input name="height" type="text" label="Height (e.g., 5'10&quot;)" />
-      <Input name="weight" type="text" label="Weight (e.g., 160 lbs)" />
+      <Input name="full_name" type="text" label={t('fullName')} required />
+      <Input name="age" type="number" label={t('age')} required />
+      <Input name="height" type="number" min="0" step="0.1" inputmode="decimal" label={t('height')} placeholder="e.g. 170" />
+      <Input name="weight" type="number" min="0" step="0.1" inputmode="decimal" label={t('weight')} placeholder="e.g. 65" />
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-      <Input name="last_seen_date" type="date" label="Last Seen Date" required />
-      <Input name="last_seen_location" type="text" label="Last Seen Location" placeholder="City, State, or specific address" required />
+      <Input name="last_seen_date" type="text" inputmode="numeric" autocomplete="off" oninput={formatDateInput} placeholder="DD/MM/YYYY" label={t('dateMissing')} required />
+      <Input name="last_seen_location" type="text" label={t('locationMissing')} placeholder={t('locationMissing')} required />
+    </div>
+
+    <LocationPicker bind:latitude={locationLatitude} bind:longitude={locationLongitude} />
+
+    <div class="flex flex-col gap-1.5 w-full">
+      <label for="description" class="text-sm font-medium text-charcoal">{t('missingDescription')}</label>
+      <textarea id="description" name="description" rows="4" class="px-3 py-2 bg-white border border-outline rounded-md text-charcoal focus:outline-none focus:ring-2 focus:ring-charcoal focus:ring-offset-1 transition-shadow" required></textarea>
     </div>
 
     <div class="flex flex-col gap-1.5 w-full">
-      <label for="description" class="text-sm font-medium text-charcoal">Description & Identifying Features</label>
-      <textarea 
-        id="description" 
-        name="description" 
-        rows="4" 
-        class="px-3 py-2 bg-white border border-outline rounded-md text-charcoal focus:outline-none focus:ring-2 focus:ring-charcoal focus:ring-offset-1 transition-shadow"
-        required
-      ></textarea>
+      <label for="image" class="text-sm font-medium text-charcoal">{t('recentPhoto')}</label>
+      <input type="file" id="image" name="image" accept="image/jpeg,image/png,image/webp" onchange={handleImageChange} class="sr-only" />
+      <label for="image" class="inline-flex w-fit cursor-pointer rounded-md border border-outline bg-paper px-4 py-2 text-sm font-medium text-charcoal hover:bg-outline/20">{t('chooseFile')}</label>
+      <p class="text-xs text-gray-500">{selectedImageName || t('imageTypes')}</p>
     </div>
 
-    <div class="flex flex-col gap-1.5 w-full">
-      <label for="image" class="text-sm font-medium text-charcoal">Recent Photograph</label>
-      <input 
-        type="file" 
-        id="image" 
-        name="image" 
-        accept="image/*"
-        class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-paper file:text-charcoal hover:file:bg-outline/20"
-      />
-    </div>
-    
+    <label class="flex items-start gap-3 rounded-lg border border-outline bg-paper p-3 text-sm text-gray-700">
+      <input type="checkbox" name="face_processing_consent" class="mt-1" />
+      <span>{t('faceConsent')}</span>
+    </label>
+
     {#if errorMessage}
-      <div class="text-functional-amber text-sm font-medium p-3 bg-red-50 rounded-md">
-        {errorMessage}
-      </div>
+      <div class="text-functional-amber text-sm font-medium p-3 bg-red-50 rounded-md">{errorMessage}</div>
     {/if}
 
     <Button type="submit" class="w-full" variant="danger" disabled={loading || !userId}>
-      {loading ? 'Submitting Report...' : 'Submit Missing Person Report'}
+      {loading ? t('submitting') : t('submitMissing')}
     </Button>
   </form>
 </div>

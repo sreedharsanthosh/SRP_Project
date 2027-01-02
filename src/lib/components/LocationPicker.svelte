@@ -1,0 +1,136 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { t } from '$lib/language.svelte';
+
+  let { latitude = $bindable<number | null>(null), longitude = $bindable<number | null>(null) } = $props();
+  let mapElement: HTMLDivElement;
+  let mapError = $state('');
+  let leafletMap: any;
+  let placeMarker: ((lat: number, lng: number) => void) | undefined;
+
+  declare global {
+    interface Window {
+      L: any;
+    }
+  }
+
+  const loadLeaflet = async () => {
+    if (window.L) return window.L;
+
+    if (!document.querySelector('link[data-leaflet-css]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+      link.dataset.leafletCss = 'true';
+      document.head.appendChild(link);
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector<HTMLScriptElement>('script[data-leaflet-js]');
+      if (existing) {
+        if (window.L) resolve();
+        else {
+          existing.addEventListener('load', () => resolve(), { once: true });
+          existing.addEventListener('error', () => reject(new Error('Map library could not load.')), { once: true });
+        }
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      script.dataset.leafletJs = 'true';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('Map library could not load.'));
+      document.head.appendChild(script);
+    });
+    return window.L;
+  };
+
+  onMount(() => {
+    let marker: any;
+    let disposed = false;
+
+    const initialize = async () => {
+      try {
+        const L = await loadLeaflet();
+        if (disposed || !mapElement) return;
+
+        const initial = latitude !== null && longitude !== null
+          ? [latitude, longitude]
+          : [20.5937, 78.9629];
+
+        leafletMap = L.map(mapElement).setView(initial, latitude !== null && longitude !== null ? 14 : 5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(leafletMap);
+
+        placeMarker = (lat: number, lng: number) => {
+          latitude = Number(lat.toFixed(6));
+          longitude = Number(lng.toFixed(6));
+          if (!marker) {
+            marker = L.marker([lat, lng], { draggable: true }).addTo(leafletMap);
+            marker.on('dragend', () => {
+              const point = marker.getLatLng();
+              latitude = Number(point.lat.toFixed(6));
+              longitude = Number(point.lng.toFixed(6));
+            });
+          } else {
+            marker.setLatLng([lat, lng]);
+          }
+        };
+
+        if (latitude !== null && longitude !== null) placeMarker(latitude, longitude);
+        leafletMap.on('click', (event: any) => placeMarker?.(event.latlng.lat, event.latlng.lng));
+        setTimeout(() => leafletMap?.invalidateSize(), 100);
+      } catch (error) {
+        mapError = t('mapLoadFailed');
+      }
+    };
+
+    void initialize();
+
+    return () => {
+      disposed = true;
+      leafletMap?.remove();
+      leafletMap = undefined;
+    };
+  });
+
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      mapError = t('locationUnsupported');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        leafletMap?.setView([lat, lng], 16);
+        placeMarker?.(lat, lng);
+        mapError = '';
+      },
+      () => mapError = t('locationDenied')
+    );
+  };
+</script>
+
+<div class="space-y-2">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <p class="text-sm font-medium text-charcoal">{t('pinLocation')}</p>
+      <p class="text-xs text-gray-500">{t('mapHelp')}</p>
+    </div>
+    <button type="button" onclick={useCurrentLocation} class="rounded-md border border-outline px-3 py-2 text-xs font-medium text-charcoal hover:bg-paper">
+      {t('useCurrentLocation')}
+    </button>
+  </div>
+  <div bind:this={mapElement} class="z-0 h-72 w-full overflow-hidden rounded-lg border border-outline"></div>
+  {#if latitude !== null && longitude !== null}
+    <p class="text-xs text-gray-600">{t('pinned')}: {latitude}, {longitude}</p>
+  {:else}
+    <p class="text-xs text-gray-500">{t('noPin')}</p>
+  {/if}
+  {#if mapError}
+    <p class="text-xs text-red-600">{mapError}</p>
+  {/if}
+</div>
