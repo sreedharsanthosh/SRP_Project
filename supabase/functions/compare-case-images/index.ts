@@ -165,6 +165,7 @@ Deno.serve(async (req) => {
     let failed=0;
     let skipped=0;
     const skipReasons: string[]=[];
+    const failureReasons: string[]=[];
     while (true) {
       const {data:candidates,error:candidateError}=await admin.from('posts').select(columns)
         .eq('post_type',opposite).eq('status','ACTIVE').eq('face_processing_consent',true)
@@ -192,7 +193,22 @@ Deno.serve(async (req) => {
             return item ? {post_id:candidate.id,...item} : null;
           } catch (error) {
             failed++;
-            console.error('TRACE pair comparison failed:',candidate.id,error instanceof Error?error.message:'unknown');
+            // Supabase/PostgREST errors are often plain objects, not Error instances.
+            // Preserve their safe diagnostic fields instead of logging "unknown".
+            let detail = 'Unspecified comparison error';
+            if (error instanceof Error) {
+              detail = error.message || error.name || detail;
+              if (error.stack) console.error('TRACE comparison stack:', candidate.id, error.stack);
+            } else if (error && typeof error === 'object') {
+              const value = error as Record<string, unknown>;
+              detail = [value.message, value.details, value.hint, value.code]
+                .filter(item => typeof item === 'string' && item.length > 0)
+                .join(' | ') || JSON.stringify(value) || detail;
+            } else if (typeof error === 'string' && error) {
+              detail = error;
+            }
+            console.error('TRACE pair comparison failed:', candidate.id, detail);
+            if (failureReasons.length < 8) failureReasons.push(detail.slice(0, 500));
             return null;
           }
         }));
@@ -202,7 +218,7 @@ Deno.serve(async (req) => {
       offset+=pageSize;
     }
     return json({matched:results.filter(x=>x.trace_connect_alert).length,
-      checked:results.length,eligible,failed,skipped,skipReasons,results,
+      checked:results.length,eligible,failed,skipped,skipReasons,failureReasons,results,
       disclaimer:'Face similarity is a review lead, not identity confirmation. Human verification is required.'});
   } catch(error) {
     return json({error:error instanceof Error?error.message:'Unexpected server error'},500);
