@@ -63,11 +63,15 @@
   // malformed/stale match row from appearing under the other dashboard card.
   function matchesThisOwnPost(match: any, post: Post) {
     if (!user?.id || post.user_id !== user.id) return false;
-    if (match.missing_reporter_id === user.id) {
-      return match.missing_post_id === post.id;
+
+    // Identify the side by this exact report ID first. A reporter may own
+    // both reports in a pair, so checking reporter IDs first can attach the
+    // missing-side alert to the wrong card (or hide the found-side alert).
+    if (match.missing_post_id === post.id) {
+      return match.missing_reporter_id === user.id;
     }
-    if (match.found_reporter_id === user.id) {
-      return match.found_post_id === post.id;
+    if (match.found_post_id === post.id) {
+      return match.found_reporter_id === user.id;
     }
     return false;
   }
