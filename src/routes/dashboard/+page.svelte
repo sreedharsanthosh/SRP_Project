@@ -58,6 +58,20 @@
     }
   });
   
+  // Attach an alert only to the report owned by the signed-in reporter.
+  // Checking both the report ID and its corresponding reporter ID prevents a
+  // malformed/stale match row from appearing under the other dashboard card.
+  function matchesThisOwnPost(match: any, post: Post) {
+    if (!user?.id || post.user_id !== user.id) return false;
+    if (match.missing_reporter_id === user.id) {
+      return match.missing_post_id === post.id;
+    }
+    if (match.found_reporter_id === user.id) {
+      return match.found_post_id === post.id;
+    }
+    return false;
+  }
+
   async function loadPossibleMatches() {
     if (!user?.id) return;
     const { data, error } = await supabase
@@ -242,7 +256,7 @@
                   {/if}
                 </div>
               </div>
-              {#each possibleMatchRows.filter(match => match.missing_post_id === post.id || match.found_post_id === post.id) as match (match.id)}
+              {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
                 <div class="mx-4 mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
                   <p class="text-sm font-semibold text-emerald-900">TRACE found a report worth reviewing ({match.match_percentage}% ranking).</p>
                   <p class="mt-1 text-xs text-emerald-800">This is a review alert, not identity confirmation.</p>
@@ -294,7 +308,7 @@
                   </Button>
                 {/if}
               </div>
-              {#each possibleMatchRows.filter(match => match.missing_post_id === post.id || match.found_post_id === post.id) as match (match.id)}
+              {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
                 <div class="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
                   <p class="text-sm font-semibold text-emerald-900">TRACE found a report worth reviewing ({match.match_percentage}% ranking).</p>
                   <p class="mt-1 text-xs text-emerald-800">This is a review alert, not identity confirmation.</p>
