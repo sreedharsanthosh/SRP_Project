@@ -262,8 +262,8 @@
               </div>
               {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
                 <div class="mx-4 mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p class="text-sm font-semibold text-emerald-900">TRACE found a report worth reviewing ({match.match_percentage}% ranking).</p>
-                  <p class="mt-1 text-xs text-emerald-800">This is a review alert, not identity confirmation.</p>
+                  <p class="text-sm font-semibold text-emerald-900">Possible match alert — {match.match_percentage}% review score.</p>
+                  <p class="mt-1 text-xs text-emerald-800">TRACE Connect is available from 40%. This is a lead for human review, not identity confirmation.</p>
                   <button class="mt-2 rounded-md bg-charcoal px-3 py-2 text-xs font-semibold text-white" onclick={() => openChatMatchId = openChatMatchId === match.id ? '' : match.id}>{openChatMatchId === match.id ? 'Close TRACE Connect' : 'Open TRACE Connect'}</button>
                   {#if openChatMatchId === match.id}
                     <TraceChat missingPostId={match.missing_post_id} foundPostId={match.found_post_id} />
@@ -314,8 +314,8 @@
               </div>
               {#each possibleMatchRows.filter(match => matchesThisOwnPost(match, post)) as match (match.id)}
                 <div class="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p class="text-sm font-semibold text-emerald-900">TRACE found a report worth reviewing ({match.match_percentage}% ranking).</p>
-                  <p class="mt-1 text-xs text-emerald-800">This is a review alert, not identity confirmation.</p>
+                  <p class="text-sm font-semibold text-emerald-900">Possible match alert — {match.match_percentage}% review score.</p>
+                  <p class="mt-1 text-xs text-emerald-800">TRACE Connect is available from 40%. This is a lead for human review, not identity confirmation.</p>
                   <button class="mt-2 rounded-md bg-charcoal px-3 py-2 text-xs font-semibold text-white" onclick={() => openChatMatchId = openChatMatchId === match.id ? '' : match.id}>{openChatMatchId === match.id ? 'Close TRACE Connect' : 'Open TRACE Connect'}</button>
                   {#if openChatMatchId === match.id}
                     <TraceChat missingPostId={match.missing_post_id} foundPostId={match.found_post_id} />
